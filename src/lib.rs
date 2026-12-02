@@ -37,12 +37,12 @@ mod tests {
     #![cfg_attr(debug_assertions, allow(unused_imports))]
 
     use crate::{
+        decode_number,
+        encode_number,
         DecodeError,
         EncodeError,
         Flags,
         StreamError,
-        decode_number,
-        encode_number,
     };
 
     use std::borrow::Cow;
@@ -74,10 +74,7 @@ mod tests {
             Ok(Cow::Owned("1.23".to_string())),
             encode_number("1.2300", Flags::TRIM_FRAC),
         );
-        assert_eq!(
-            Ok(Cow::Borrowed("1.23")),
-            decode_number("1.23", Flags::TRIM_FRAC),
-        );
+        assert_eq!(Ok(Cow::Borrowed("1.23")), decode_number("1.23", Flags::TRIM_FRAC),);
     }
 }
 

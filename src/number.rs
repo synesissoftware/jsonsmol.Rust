@@ -6,8 +6,9 @@
 //! flags are pass-through. Non-decimal strings are returned unchanged as
 //! [`Cow::Borrowed`].
 //!
-//! [`Flags::TILDE_WHOLE`] rewrites three or more trailing zeros in the
-//! whole part as `~N` (for example `"1000.000"` → `"1~3"`).
+//! * [`Flags::TRIM_FRAC`] — drop trailing fractional zeros;
+//! * [`Flags::TILDE_WHOLE`] — ≥3 trailing whole zeros as `sig~N`;
+//! * [`Flags::BASE52_WHOLE`] — whole part in base 52 (`A`=0 … `z`=51);
 
 
 use crate::{
@@ -19,6 +20,9 @@ use crate::{
 };
 
 use std::borrow::Cow;
+
+
+const BASE52_DIGITS : &[u8; 52] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 
 /* /////////////////////////////////////////////////////////////////////////
@@ -60,6 +64,12 @@ pub fn encode_number<'a>(
         }
     }
 
+    if flags.contains(Flags::BASE52_WHOLE) {
+        if let Some(compacted) = base52_encode_whole(out.as_ref()) {
+            out = Cow::Owned(compacted);
+        }
+    }
+
     if out.as_ref() == s {
         Ok(Cow::Borrowed(s))
     } else {
@@ -70,10 +80,9 @@ pub fn encode_number<'a>(
 /// Expands or normalises a compact decimal string according to `flags`.
 ///
 /// With [`Flags::TRIM_FRAC`], trailing fractional zeros are stripped the
-/// same way as on encode (canonical form; padding is not restored). With
-/// [`Flags::TILDE_WHOLE`], `sig~N` expands to `sig` followed by `N` zeros.
-/// Empty flags are pass-through. A `~` without [`Flags::TILDE_WHOLE`] is a
-/// flag mismatch.
+/// same way as on encode. With [`Flags::TILDE_WHOLE`], `sig~N` expands to
+/// `sig` followed by `N` zeros. With [`Flags::BASE52_WHOLE`], a base-52
+/// whole part expands to decimal digits. Empty flags are pass-through.
 ///
 /// # Parameters
 ///
@@ -83,7 +92,8 @@ pub fn encode_number<'a>(
 /// # Errors
 ///
 /// * [`DecodeError::FlagMismatch`] — subject requires flags not supplied;
-/// * [`DecodeError::MalformedCompactForm`] — `~` form is not well-formed;
+/// * [`DecodeError::MalformedCompactForm`] — compact form is not
+///   well-formed;
 pub fn decode_number<'a>(
     s : &'a str,
     flags : Flags,
@@ -96,10 +106,16 @@ pub fn decode_number<'a>(
         return Err(DecodeError::FlagMismatch);
     }
 
+    if looks_like_base52_compact(s) && !flags.contains(Flags::BASE52_WHOLE) {
+        return Err(DecodeError::FlagMismatch);
+    }
+
     let mut out : Cow<'a, str> = Cow::Borrowed(s);
 
     if flags.contains(Flags::TILDE_WHOLE) && s.contains('~') {
         out = Cow::Owned(tilde_decode_whole(s)?);
+    } else if flags.contains(Flags::BASE52_WHOLE) && whole_has_base52_letter(out.as_ref()) {
+        out = Cow::Owned(base52_decode_whole(out.as_ref())?);
     }
 
     if flags.contains(Flags::TRIM_FRAC) {
@@ -242,6 +258,157 @@ fn tilde_decode_whole(s : &str) -> Result<String, DecodeError> {
     Ok(out)
 }
 
+/// Rewrites a decimal whole part in base 52 (`A`=0 … `z`=51).
+///
+/// Skips values with leading zeros (other than a lone `0`) and wholes that
+/// already contain letters. Returns [`None`] when not applicable.
+fn base52_encode_whole(s : &str) -> Option<String> {
+    if s.contains('~') {
+        return None;
+    }
+
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int, frac) = match body.split_once('.') {
+        Some((int, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            (int, Some(frac))
+        },
+        None => (body, None),
+    };
+
+    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+
+    if int.len() > 1 && int.starts_with('0') {
+        return None;
+    }
+
+    let n : u128 = int.parse().ok()?;
+    let encoded = to_base52(n);
+    let sign = &s[..s.len() - body.len()];
+    let mut out = String::with_capacity(sign.len() + encoded.len() + frac.map_or(0, |f| f.len() + 1));
+
+    out.push_str(sign);
+    out.push_str(&encoded);
+    if let Some(frac) = frac {
+        out.push('.');
+        out.push_str(frac);
+    }
+
+    Some(out)
+}
+
+/// Expands a base-52 whole part to decimal digits.
+fn base52_decode_whole(s : &str) -> Result<String, DecodeError> {
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int, frac) = match body.split_once('.') {
+        Some((int, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(DecodeError::MalformedCompactForm);
+            }
+            (int, Some(frac))
+        },
+        None => (body, None),
+    };
+
+    if int.is_empty() || !int.bytes().all(is_base52_digit) {
+        return Err(DecodeError::MalformedCompactForm);
+    }
+
+    let n = from_base52(int)?;
+    let sign = &s[..s.len() - body.len()];
+    let decimal = n.to_string();
+    let mut out = String::with_capacity(sign.len() + decimal.len() + frac.map_or(0, |f| f.len() + 1));
+
+    out.push_str(sign);
+    out.push_str(&decimal);
+    if let Some(frac) = frac {
+        out.push('.');
+        out.push_str(frac);
+    }
+
+    Ok(out)
+}
+
+fn to_base52(mut n : u128) -> String {
+    let mut buf = Vec::new();
+
+    loop {
+        buf.push(BASE52_DIGITS[(n % 52) as usize]);
+        n /= 52;
+        if n == 0 {
+            break;
+        }
+    }
+
+    buf.reverse();
+    String::from_utf8(buf).expect("base52 digits are ASCII")
+}
+
+fn from_base52(s : &str) -> Result<u128, DecodeError> {
+    let mut n : u128 = 0;
+
+    for b in s.bytes() {
+        let digit = match b {
+            b'A'..=b'Z' => (b - b'A') as u128,
+            b'a'..=b'z' => (b - b'a') as u128 + 26,
+            _ => return Err(DecodeError::MalformedCompactForm),
+        };
+        n = n
+            .checked_mul(52)
+            .and_then(|v| v.checked_add(digit))
+            .ok_or(DecodeError::MalformedCompactForm)?;
+    }
+
+    Ok(n)
+}
+
+fn is_base52_digit(b : u8) -> bool {
+    b.is_ascii_uppercase() || b.is_ascii_lowercase()
+}
+
+fn whole_has_base52_letter(s : &str) -> bool {
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let whole = body.split_once('.').map_or(body, |(w, _)| w);
+
+    whole.bytes().any(is_base52_digit)
+}
+
+/// True when `s` looks like a base-52 compact number (not plain text).
+///
+/// Pure letter strings without a fractional part stay non-decimal
+/// (pass-through under other flags). A letter in the whole part plus a
+/// digit fractional part, or a mix of letters and digits in the whole,
+/// counts as compact.
+fn looks_like_base52_compact(s : &str) -> bool {
+    if s.contains('~') {
+        return false;
+    }
+
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (whole, frac) = match body.split_once('.') {
+        Some((whole, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return false;
+            }
+            (whole, Some(frac))
+        },
+        None => (body, None),
+    };
+
+    if whole.is_empty()
+        || !whole.bytes().all(|b| b.is_ascii_digit() || is_base52_digit(b))
+        || !whole.bytes().any(is_base52_digit)
+    {
+        return false;
+    }
+
+    frac.is_some() || whole.bytes().any(|b| b.is_ascii_digit())
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -249,16 +416,23 @@ mod tests {
     #![cfg_attr(debug_assertions, allow(unused_imports))]
 
 
-    mod TEST_decode_number {
+    mod TEST_base52_decode_whole {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
 
         use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
             decode_number,
             encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
             tilde_decode_whole,
             tilde_encode_whole,
+            to_base52,
             trim_frac_decimal,
+            whole_has_base52_letter,
         };
 
         use crate::{
@@ -273,8 +447,168 @@ mod tests {
 
 
         #[test]
+        fn TEST_base52_decode_whole_EXPANDS_SIGNED_AND_FRACTIONAL_FORMS() {
+            assert_eq!(Ok("1.23".to_string()), base52_decode_whole("B.23"));
+            assert_eq!(Ok("200.3".to_string()), base52_decode_whole("Ds.3"));
+            assert_eq!(Ok("5".to_string()), base52_decode_whole("F"));
+            assert_eq!(Ok("-52".to_string()), base52_decode_whole("-BA"));
+            assert_eq!(Ok("0".to_string()), base52_decode_whole("A"));
+            assert_eq!(Ok("51".to_string()), base52_decode_whole("z"));
+            assert_eq!(Ok("52".to_string()), base52_decode_whole("BA"));
+        }
+
+        #[test]
+        fn TEST_base52_decode_whole_REJECTS_MALFORMED_FORMS() {
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole(""),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole("B!"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole("B.x"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole("B."),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole(".23"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole("B1"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), base52_decode_whole("+B"),);
+        }
+
+        #[test]
+        fn TEST_base52_decode_whole_ROUND_TRIPS_WITH_base52_encode_whole() {
+            for s in ["0", "1", "5", "51", "52", "200.3", "1.23", "-52", "-1.5"] {
+                let encoded = base52_encode_whole(s).unwrap();
+                let decoded = base52_decode_whole(&encoded).unwrap();
+
+                assert_eq!(s, decoded.as_str());
+            }
+        }
+    }
+
+
+    mod TEST_base52_encode_whole {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_base52_encode_whole_COMPACTS_DECIMAL_WHOLE_PARTS() {
+            assert_eq!(Some("A".to_string()), base52_encode_whole("0"));
+            assert_eq!(Some("B.23".to_string()), base52_encode_whole("1.23"));
+            assert_eq!(Some("Ds.3".to_string()), base52_encode_whole("200.3"));
+            assert_eq!(Some("F".to_string()), base52_encode_whole("5"));
+            assert_eq!(Some("z".to_string()), base52_encode_whole("51"));
+            assert_eq!(Some("BA".to_string()), base52_encode_whole("52"));
+            assert_eq!(Some("-BA".to_string()), base52_encode_whole("-52"));
+            assert_eq!(Some("-B.5".to_string()), base52_encode_whole("-1.5"));
+        }
+
+        #[test]
+        fn TEST_base52_encode_whole_RETURNS_None_WHEN_INELIGIBLE() {
+            assert_eq!(None, base52_encode_whole(""));
+            assert_eq!(None, base52_encode_whole("01.5"));
+            assert_eq!(None, base52_encode_whole("0100"));
+            assert_eq!(None, base52_encode_whole("1~3"));
+            assert_eq!(None, base52_encode_whole("B.23"));
+            assert_eq!(None, base52_encode_whole("Ds.3"));
+            assert_eq!(None, base52_encode_whole("btc"));
+            assert_eq!(None, base52_encode_whole("1."));
+            assert_eq!(None, base52_encode_whole("1.x"));
+            assert_eq!(None, base52_encode_whole(".5"));
+            assert_eq!(None, base52_encode_whole("+1"));
+            assert_eq!(None, base52_encode_whole("1.2.3"));
+            assert_eq!(None, base52_encode_whole("a100"));
+        }
+    }
+
+
+    mod TEST_decode_number {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_decode_number_WITH_base52_WITHOUT__BASE52_WHOLE__IS_FlagMismatch() {
+            assert_eq!(Err(DecodeError::FlagMismatch), decode_number("B.23", Flags::TRIM_FRAC),);
+            assert_eq!(Err(DecodeError::FlagMismatch), decode_number("Ds3", Flags::TRIM_FRAC),);
+        }
+
+        #[test]
         fn TEST_decode_number_WITH_tilde_WITHOUT__TILDE_WHOLE__IS_FlagMismatch() {
             assert_eq!(Err(DecodeError::FlagMismatch), decode_number("1~3", Flags::TRIM_FRAC),);
+        }
+
+        #[test]
+        fn TEST_decode_number__BASE52_WHOLE__EXPANDS_WHOLE_PART() {
+            assert_eq!(
+                Ok(Cow::Owned("1.23".to_string())),
+                decode_number("B.23", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("200.3".to_string())),
+                decode_number("Ds.3", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("-52".to_string())),
+                decode_number("-BA", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(Ok(Cow::Owned("5".to_string())), decode_number("F", Flags::BASE52_WHOLE),);
+        }
+
+        #[test]
+        fn TEST_decode_number__BASE52_WHOLE__REJECTS_MALFORMED() {
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("B!", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("B.x", Flags::BASE52_WHOLE),
+            );
         }
 
         #[test]
@@ -323,6 +657,13 @@ mod tests {
         }
 
         #[test]
+        fn TEST_decode_number__TRIM_FRAC__OR__BASE52_WHOLE__EXPANDS_THEN_TRIMS() {
+            let flags = Flags::TRIM_FRAC | Flags::BASE52_WHOLE;
+
+            assert_eq!(Ok(Cow::Owned("1.23".to_string())), decode_number("B.2300", flags),);
+        }
+
+        #[test]
         fn TEST_decode_number__TRIM_FRAC__OR__TILDE_WHOLE__EXPANDS_THEN_TRIMS() {
             let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
 
@@ -336,11 +677,18 @@ mod tests {
         #![cfg_attr(debug_assertions, allow(unused_imports))]
 
         use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
             decode_number,
             encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
             tilde_decode_whole,
             tilde_encode_whole,
+            to_base52,
             trim_frac_decimal,
+            whole_has_base52_letter,
         };
 
         use crate::{
@@ -370,6 +718,18 @@ mod tests {
         }
 
         #[test]
+        fn TEST_encode_number_THEN_decode_number__BASE52_WHOLE__ROUND_TRIP() {
+            let flags = Flags::TRIM_FRAC | Flags::BASE52_WHOLE;
+            let encoded = encode_number("200.3000", flags).unwrap();
+
+            assert_eq!("Ds.3", encoded.as_ref());
+            assert_eq!(
+                Ok(Cow::Owned("200.3".to_string())),
+                decode_number(encoded.as_ref(), flags),
+            );
+        }
+
+        #[test]
         fn TEST_encode_number_THEN_decode_number__TILDE_WHOLE__ROUND_TRIP() {
             let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
             let encoded = encode_number("1000.000", flags).unwrap();
@@ -394,6 +754,34 @@ mod tests {
         }
 
         #[test]
+        fn TEST_encode_number__BASE52_WHOLE__COMPACTS_WHOLE_PART() {
+            assert_eq!(
+                Ok(Cow::Owned("B.23".to_string())),
+                encode_number("1.23", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("Ds.3".to_string())),
+                encode_number("200.3", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(Ok(Cow::Owned("F".to_string())), encode_number("5", Flags::BASE52_WHOLE),);
+            assert_eq!(
+                Ok(Cow::Owned("-BA".to_string())),
+                encode_number("-52", Flags::BASE52_WHOLE),
+            );
+            assert_eq!(Ok(Cow::Borrowed("01.5")), encode_number("01.5", Flags::BASE52_WHOLE),);
+        }
+
+        #[test]
+        fn TEST_encode_number__BASE52_WHOLE__IS_IDEMPOTENT() {
+            let flags = Flags::BASE52_WHOLE;
+            let once = encode_number("200.3", flags).unwrap();
+            let twice = encode_number(once.as_ref(), flags).unwrap();
+
+            assert_eq!("Ds.3", once.as_ref());
+            assert_eq!(Cow::Borrowed(once.as_ref()), twice);
+        }
+
+        #[test]
         fn TEST_encode_number__TILDE_WHOLE__COMPACTS_RUNS_OF_THREE_OR_MORE() {
             assert_eq!(
                 Ok(Cow::Owned("1~3.000".to_string())),
@@ -404,6 +792,15 @@ mod tests {
                 encode_number("1200000.5", Flags::TILDE_WHOLE),
             );
             assert_eq!(Ok(Cow::Borrowed("120.5")), encode_number("120.5", Flags::TILDE_WHOLE),);
+            assert_eq!(Ok(Cow::Borrowed("120.50")), encode_number("120.50", Flags::TILDE_WHOLE),);
+            assert_eq!(
+                Ok(Cow::Borrowed("120.500")),
+                encode_number("120.500", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Borrowed("120.5000")),
+                encode_number("120.5000", Flags::TILDE_WHOLE),
+            );
             assert_eq!(
                 Ok(Cow::Owned("1~3".to_string())),
                 encode_number("1000", Flags::TILDE_WHOLE),
@@ -456,6 +853,14 @@ mod tests {
         }
 
         #[test]
+        fn TEST_encode_number__TRIM_FRAC__OR__BASE52_WHOLE__TRIMS_THEN_COMPACTS() {
+            let flags = Flags::TRIM_FRAC | Flags::BASE52_WHOLE;
+
+            assert_eq!(Ok(Cow::Owned("B.23".to_string())), encode_number("1.2300", flags),);
+            assert_eq!(Ok(Cow::Owned("-BA".to_string())), encode_number("-52.0", flags),);
+        }
+
+        #[test]
         fn TEST_encode_number__TRIM_FRAC__OR__TILDE_WHOLE__TRIMS_THEN_COMPACTS() {
             let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
 
@@ -465,16 +870,163 @@ mod tests {
     }
 
 
+    mod TEST_from_base52 {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_from_base52_PARSES_DIGITS_AND_REJECTS_INVALID() {
+            assert_eq!(Ok(0), from_base52("A"));
+            assert_eq!(Ok(1), from_base52("B"));
+            assert_eq!(Ok(25), from_base52("Z"));
+            assert_eq!(Ok(26), from_base52("a"));
+            assert_eq!(Ok(51), from_base52("z"));
+            assert_eq!(Ok(52), from_base52("BA"));
+            assert_eq!(Ok(200), from_base52("Ds"));
+            assert_eq!(Ok(0), from_base52(""));
+            assert_eq!(Err(DecodeError::MalformedCompactForm), from_base52("0"));
+            assert_eq!(Err(DecodeError::MalformedCompactForm), from_base52("B!"));
+            assert_eq!(Err(DecodeError::MalformedCompactForm), from_base52("B1"));
+        }
+    }
+
+
+    mod TEST_is_base52_digit {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_is_base52_digit_ACCEPTS_ONLY_ASCII_LETTERS() {
+            assert!(is_base52_digit(b'A'));
+            assert!(is_base52_digit(b'Z'));
+            assert!(is_base52_digit(b'a'));
+            assert!(is_base52_digit(b'z'));
+            assert!(!is_base52_digit(b'0'));
+            assert!(!is_base52_digit(b'9'));
+            assert!(!is_base52_digit(b'!'));
+            assert!(!is_base52_digit(b'_'));
+            assert!(!is_base52_digit(b'~'));
+        }
+    }
+
+
+    mod TEST_looks_like_base52_compact {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_looks_like_base52_compact_DETECTS_COMPACT_SHAPES() {
+            assert!(looks_like_base52_compact("B.23"));
+            assert!(looks_like_base52_compact("Ds.3"));
+            assert!(looks_like_base52_compact("-BA1"));
+            assert!(looks_like_base52_compact("B1"));
+            assert!(!looks_like_base52_compact("btc"));
+            assert!(!looks_like_base52_compact("F"));
+            assert!(!looks_like_base52_compact("200.3"));
+            assert!(!looks_like_base52_compact("1~3"));
+            assert!(!looks_like_base52_compact("B.x"));
+            assert!(!looks_like_base52_compact(""));
+            assert!(!looks_like_base52_compact(".23"));
+            assert!(!looks_like_base52_compact("+B.23"));
+        }
+    }
+
+
     mod TEST_tilde_decode_whole {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
 
         use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
             decode_number,
             encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
             tilde_decode_whole,
             tilde_encode_whole,
+            to_base52,
             trim_frac_decimal,
+            whole_has_base52_letter,
         };
 
         use crate::{
@@ -537,11 +1089,18 @@ mod tests {
         #![cfg_attr(debug_assertions, allow(unused_imports))]
 
         use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
             decode_number,
             encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
             tilde_decode_whole,
             tilde_encode_whole,
+            to_base52,
             trim_frac_decimal,
+            whole_has_base52_letter,
         };
 
         use crate::{
@@ -594,16 +1153,66 @@ mod tests {
     }
 
 
+    mod TEST_to_base52 {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_to_base52_ENCODES_VALUES() {
+            assert_eq!("A", to_base52(0));
+            assert_eq!("B", to_base52(1));
+            assert_eq!("Z", to_base52(25));
+            assert_eq!("a", to_base52(26));
+            assert_eq!("z", to_base52(51));
+            assert_eq!("BA", to_base52(52));
+            assert_eq!("Ds", to_base52(200));
+        }
+    }
+
+
     mod TEST_trim_frac_decimal {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
 
         use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
             decode_number,
             encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
             tilde_decode_whole,
             tilde_encode_whole,
+            to_base52,
             trim_frac_decimal,
+            whole_has_base52_letter,
         };
 
         use crate::{
@@ -659,6 +1268,51 @@ mod tests {
             assert_eq!(Some(Cow::Owned("5".to_string())), trim_frac_decimal("5.000"),);
             assert_eq!(Some(Cow::Owned("1.23".to_string())), trim_frac_decimal("1.2300"),);
             assert_eq!(Some(Cow::Owned("1000".to_string())), trim_frac_decimal("1000.000"),);
+        }
+    }
+
+
+    mod TEST_whole_has_base52_letter {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            base52_decode_whole,
+            base52_encode_whole,
+            decode_number,
+            encode_number,
+            from_base52,
+            is_base52_digit,
+            looks_like_base52_compact,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            to_base52,
+            trim_frac_decimal,
+            whole_has_base52_letter,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+
+        #[test]
+        fn TEST_whole_has_base52_letter_DETECTS_LETTERS_IN_WHOLE_PART() {
+            assert!(whole_has_base52_letter("B.23"));
+            assert!(whole_has_base52_letter("Ds.3"));
+            assert!(whole_has_base52_letter("-BA"));
+            assert!(whole_has_base52_letter("F"));
+            assert!(whole_has_base52_letter("B1"));
+            assert!(!whole_has_base52_letter("200.3"));
+            assert!(!whole_has_base52_letter("1.23"));
+            assert!(!whole_has_base52_letter(""));
+            assert!(!whole_has_base52_letter("-52"));
         }
     }
 }
