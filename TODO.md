@@ -1,0 +1,36 @@
+# jsonsmol - TODO <!-- omit in toc -->
+
+
+## Table of Contents <!-- omit in toc -->
+
+- [Functional improvements](#functional-improvements)
+- [0.2+](#02)
+- [Packaging improvements](#packaging-improvements)
+
+
+## Functional improvements
+
+* [ ] Runtime `Flags` (`TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`); empty flags pass through;
+* [ ] `encode_number` / `decode_number` (string first, flags last);
+* [ ] `encode_text` / `decode_text` (quoted-decimal scan);
+* [ ] Streaming `Encoder` / `Decoder` (`push` / `finish`);
+* [ ] Mutual exclusion of `TILDE_WHOLE` and `BASE52_WHOLE` on encode;
+* [ ] Decode requires the same flags as encode (else hard error);
+* [ ] Unit tests for trim / tilde / base52 (+ valid combos);
+
+
+## 0.2+
+
+* [ ] `STRIP_ANSI` flag, which removes any recognised ANSI SGR (colour) control codes from any strings in the input;
+* [ ] Consider `CORRECT_OR_INFER_FORMAT` to enable "smart" input encoding whereby possible encoding scheme is inferred depending on content. There are concerns especially with `BASE52_WHOLE`, however, because it's entirely possible to encounter a (genuinely) text field that appears to match base-52 encoding that is not;
+
+
+## Packaging improvements
+
+* [ ] Publish 0.0.0 to crates.io after the boilerplate is reviewed;
+* [ ] Full README.md (badges, DX, Dependencies, Components, etc.);
+* [ ] Examples covering each public behaviour, finished by 0.1.0;
+* [ ] Rewire research `book-shrinker` onto **jsonsmol**;
+* [ ] Criterion benches on realistic JSONL book lines;
+
+<!-- ########################### end of file ########################### -->

@@ -1,0 +1,86 @@
+
+# ##########################################################
+# Package
+
+[package]
+
+authors = [
+	"Matt Wilson <matthew@synesis.com.au>",
+]
+categories = [
+	"encoding",
+	"parser-implementations",
+]
+description = "Compact quoted decimal strings in JSON financial data (for Rust)"
+documentation = "https://docs.rs/jsonsmol"
+edition = "2021"
+exclude = [
+	".cargo",
+	".cursor",
+	".gitattributes",
+	".github",
+	".gitignore",
+	".vimrc",
+	".vscode",
+	"rustfmt.toml",
+	"scripts",
+	"target",
+	"TODO.md",
+]
+homepage = "https://github.com/synesissoftware/jsonsmol.Rust"
+keywords = [
+	"compact",
+	"decimal",
+	"financial",
+	"json",
+]
+license = "BSD-3-Clause"
+name = "jsonsmol"
+readme = "README.md"
+repository = "https://github.com/synesissoftware/jsonsmol.Rust"
+rust-version = "1.74"
+version = "0.0.0"
+
+
+# ##########################################################
+# Targets
+
+[lib]
+name = "jsonsmol"
+path = "src/lib.rs"
+
+
+# ##########################################################
+# Features
+
+[features]
+
+default = [
+]
+
+full = [
+]
+
+# General features:
+#
+# - "_NEVER_TO_BE_ENABLED" - this is a placeholder feature and must NEVER be specified;
+# - "null-feature" - a feature that has no effect (and, thus, is useful for simplifying driver scripts);
+
+_NEVER_TO_BE_ENABLED = []
+null-feature = []
+
+
+# Crate-specific features:
+#
+
+
+# ##########################################################
+# Dependencies
+
+[build-dependencies]
+
+[dependencies]
+
+[dev-dependencies]
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
