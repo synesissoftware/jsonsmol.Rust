@@ -7,9 +7,9 @@
 //! Those spellings preserve exact value, but they also pad weight that a
 //! compact archive or stream does not need.
 //!
-//! This revision publishes [`Flags`] and the error types [`DecodeError`],
-//! [`EncodeError`], and [`StreamError`]. Encode and decode APIs are not
-//! published yet.
+//! This revision publishes [`Flags`], [`encode_number`], [`decode_number`],
+//! and the error types [`DecodeError`], [`EncodeError`], and
+//! [`StreamError`]. Text and streaming APIs are not published yet.
 
 
 mod error;
@@ -25,6 +25,10 @@ pub use error::{
     StreamError,
 };
 pub use flags::Flags;
+pub use number::{
+    decode_number,
+    encode_number,
+};
 
 
 #[cfg(test)]
@@ -37,7 +41,11 @@ mod tests {
         EncodeError,
         Flags,
         StreamError,
+        decode_number,
+        encode_number,
     };
+
+    use std::borrow::Cow;
 
 
     #[test]
@@ -58,6 +66,18 @@ mod tests {
     fn TEST_CRATE_ROOT_EXPORTS_Flags() {
         assert!(Flags::EMPTY.is_empty());
         assert_eq!(Ok(()), Flags::TRIM_FRAC.validate_for_encode());
+    }
+
+    #[test]
+    fn TEST_CRATE_ROOT_EXPORTS_encode_number_AND_decode_number() {
+        assert_eq!(
+            Ok(Cow::Owned("1.23".to_string())),
+            encode_number("1.2300", Flags::TRIM_FRAC),
+        );
+        assert_eq!(
+            Ok(Cow::Borrowed("1.23")),
+            decode_number("1.23", Flags::TRIM_FRAC),
+        );
     }
 }
 
