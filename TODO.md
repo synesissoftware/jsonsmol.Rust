@@ -10,6 +10,7 @@
 
 ## Functional improvements
 
+* [x] ~~~Module layout (`error`, `flags`, `number`, `stream`, `text`) and public error types~~~ - ✅;
 * [ ] Runtime `Flags` (`TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`); empty flags pass through;
 * [ ] `encode_number` / `decode_number` (string first, flags last);
 * [ ] `encode_text` / `decode_text` (quoted-decimal scan);
