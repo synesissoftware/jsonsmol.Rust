@@ -5,6 +5,9 @@
 //! Public functions take the subject string first and flags last. Empty
 //! flags are pass-through. Non-decimal strings are returned unchanged as
 //! [`Cow::Borrowed`].
+//!
+//! [`Flags::TILDE_WHOLE`] rewrites three or more trailing zeros in the
+//! whole part as `~N` (for example `"1000.000"` → `"1~3"`).
 
 
 use crate::{
@@ -43,21 +46,34 @@ pub fn encode_number<'a>(
         return Ok(Cow::Borrowed(s));
     }
 
+    let mut out : Cow<'a, str> = Cow::Borrowed(s);
+
     if flags.contains(Flags::TRIM_FRAC) {
-        if let Some(trimmed) = trim_frac_decimal(s) {
-            return Ok(trimmed);
+        if let Some(Cow::Owned(trimmed)) = trim_frac_decimal(out.as_ref()) {
+            out = Cow::Owned(trimmed);
         }
     }
 
-    Ok(Cow::Borrowed(s))
+    if flags.contains(Flags::TILDE_WHOLE) {
+        if let Some(compacted) = tilde_encode_whole(out.as_ref()) {
+            out = Cow::Owned(compacted);
+        }
+    }
+
+    if out.as_ref() == s {
+        Ok(Cow::Borrowed(s))
+    } else {
+        Ok(out)
+    }
 }
 
 /// Expands or normalises a compact decimal string according to `flags`.
 ///
 /// With [`Flags::TRIM_FRAC`], trailing fractional zeros are stripped the
-/// same way as on encode (canonical form; padding is not restored). Empty
-/// flags are pass-through. A `~` in the subject without
-/// [`Flags::TILDE_WHOLE`] is a flag mismatch.
+/// same way as on encode (canonical form; padding is not restored). With
+/// [`Flags::TILDE_WHOLE`], `sig~N` expands to `sig` followed by `N` zeros.
+/// Empty flags are pass-through. A `~` without [`Flags::TILDE_WHOLE`] is a
+/// flag mismatch.
 ///
 /// # Parameters
 ///
@@ -66,8 +82,8 @@ pub fn encode_number<'a>(
 ///
 /// # Errors
 ///
-/// Returns [`DecodeError::FlagMismatch`] when the subject requires flags
-/// that were not supplied.
+/// * [`DecodeError::FlagMismatch`] — subject requires flags not supplied;
+/// * [`DecodeError::MalformedCompactForm`] — `~` form is not well-formed;
 pub fn decode_number<'a>(
     s : &'a str,
     flags : Flags,
@@ -80,13 +96,23 @@ pub fn decode_number<'a>(
         return Err(DecodeError::FlagMismatch);
     }
 
+    let mut out : Cow<'a, str> = Cow::Borrowed(s);
+
+    if flags.contains(Flags::TILDE_WHOLE) && s.contains('~') {
+        out = Cow::Owned(tilde_decode_whole(s)?);
+    }
+
     if flags.contains(Flags::TRIM_FRAC) {
-        if let Some(trimmed) = trim_frac_decimal(s) {
-            return Ok(trimmed);
+        if let Some(Cow::Owned(trimmed)) = trim_frac_decimal(out.as_ref()) {
+            out = Cow::Owned(trimmed);
         }
     }
 
-    Ok(Cow::Borrowed(s))
+    if out.as_ref() == s {
+        Ok(Cow::Borrowed(s))
+    } else {
+        Ok(out)
+    }
 }
 
 
@@ -102,10 +128,7 @@ fn trim_frac_decimal(s : &str) -> Option<Cow<'_, str>> {
     let body = s.strip_prefix('-').unwrap_or(s);
     let (int, frac) = body.split_once('.')?;
 
-    if int.is_empty()
-        || !int.bytes().all(|b| b.is_ascii_digit())
-        || !frac.bytes().all(|b| b.is_ascii_digit())
-    {
+    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
 
@@ -126,6 +149,97 @@ fn trim_frac_decimal(s : &str) -> Option<Cow<'_, str>> {
     }
 
     Some(Cow::Owned(out))
+}
+
+/// Encodes ≥3 trailing whole-part zeros as `~N`.
+///
+/// Returns [`None`] when `s` is not a plain signed decimal/integer, already
+/// contains `~`, or has fewer than three trailing whole zeros.
+fn tilde_encode_whole(s : &str) -> Option<String> {
+    if s.contains('~') {
+        return None;
+    }
+
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int, frac) = match body.split_once('.') {
+        Some((int, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            (int, Some(frac))
+        },
+        None => (body, None),
+    };
+
+    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+
+    let sig = int.trim_end_matches('0');
+    let zeros = int.len() - sig.len();
+
+    if sig.is_empty() || zeros < 3 {
+        return None;
+    }
+
+    let sign = &s[..s.len() - body.len()];
+    let mut out = String::with_capacity(sign.len() + sig.len() + 4 + frac.map_or(0, |f| f.len() + 1));
+
+    out.push_str(sign);
+    out.push_str(sig);
+    out.push('~');
+    out.push_str(&zeros.to_string());
+    if let Some(frac) = frac {
+        out.push('.');
+        out.push_str(frac);
+    }
+
+    Some(out)
+}
+
+/// Expands `sig~N` (optional fractional part) into a plain decimal string.
+fn tilde_decode_whole(s : &str) -> Result<String, DecodeError> {
+    let body = s.strip_prefix('-').unwrap_or(s);
+    let (int_part, frac) = match body.split_once('.') {
+        Some((int_part, frac)) => {
+            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(DecodeError::MalformedCompactForm);
+            }
+            (int_part, Some(frac))
+        },
+        None => (body, None),
+    };
+
+    let (sig, zeros_str) = int_part.split_once('~').ok_or(DecodeError::MalformedCompactForm)?;
+
+    if sig.is_empty()
+        || !sig.bytes().all(|b| b.is_ascii_digit())
+        || zeros_str.is_empty()
+        || zeros_str.as_bytes()[0] == b'0'
+        || !zeros_str.bytes().all(|b| b.is_ascii_digit())
+        || int_part.matches('~').count() != 1
+    {
+        return Err(DecodeError::MalformedCompactForm);
+    }
+
+    let zeros : usize = zeros_str.parse().map_err(|_| DecodeError::MalformedCompactForm)?;
+
+    if zeros < 3 {
+        return Err(DecodeError::MalformedCompactForm);
+    }
+
+    let sign = &s[..s.len() - body.len()];
+    let mut out = String::with_capacity(sign.len() + sig.len() + zeros + frac.map_or(0, |f| f.len() + 1));
+
+    out.push_str(sign);
+    out.push_str(sig);
+    out.extend(std::iter::repeat('0').take(zeros));
+    if let Some(frac) = frac {
+        out.push('.');
+        out.push_str(frac);
+    }
+
+    Ok(out)
 }
 
 
@@ -153,12 +267,44 @@ mod tests {
 
         #[test]
         fn TEST_decode_number_WITH_tilde_WITHOUT__TILDE_WHOLE__IS_FlagMismatch() {
+            assert_eq!(Err(DecodeError::FlagMismatch), decode_number("1~3", Flags::TRIM_FRAC),);
+        }
+
+        #[test]
+        fn TEST_decode_number__TILDE_WHOLE__EXPANDS_RUNS() {
             assert_eq!(
-                Err(DecodeError::FlagMismatch),
-                decode_number("1~3", Flags::TRIM_FRAC),
+                Ok(Cow::Owned("1000".to_string())),
+                decode_number("1~3", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("1200000.5".to_string())),
+                decode_number("12~5.5", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("-1000".to_string())),
+                decode_number("-1~3", Flags::TILDE_WHOLE),
             );
         }
 
+        #[test]
+        fn TEST_decode_number__TILDE_WHOLE__REJECTS_MALFORMED() {
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("1~", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("~3", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("1~03", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Err(DecodeError::MalformedCompactForm),
+                decode_number("1~2", Flags::TILDE_WHOLE),
+            );
+        }
 
         #[test]
         fn TEST_decode_number__TRIM_FRAC__NORMALISES_LIKE_encode_number() {
@@ -166,13 +312,16 @@ mod tests {
                 Ok(Cow::Owned("6.6153".to_string())),
                 decode_number("6.61530000", Flags::TRIM_FRAC),
             );
-            assert_eq!(
-                Ok(Cow::Borrowed("6.6153")),
-                decode_number("6.6153", Flags::TRIM_FRAC),
-            );
+            assert_eq!(Ok(Cow::Borrowed("6.6153")), decode_number("6.6153", Flags::TRIM_FRAC),);
+        }
+
+        #[test]
+        fn TEST_decode_number__TRIM_FRAC__OR__TILDE_WHOLE__EXPANDS_THEN_TRIMS() {
+            let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
+
+            assert_eq!(Ok(Cow::Owned("1000".to_string())), decode_number("1~3.0", flags),);
         }
     }
-
 
     mod TEST_encode_number {
         #![allow(non_snake_case)]
@@ -199,17 +348,24 @@ mod tests {
             assert_eq!(Ok(Cow::Borrowed(s)), decode_number(s, Flags::EMPTY));
         }
 
-
         #[test]
         fn TEST_encode_number_REJECTS_CONFLICTING_WHOLE_CODECS() {
             let flags = Flags::TILDE_WHOLE | Flags::BASE52_WHOLE;
 
-            assert_eq!(
-                Err(EncodeError::ConflictingWholeCodecs),
-                encode_number("1.0", flags),
-            );
+            assert_eq!(Err(EncodeError::ConflictingWholeCodecs), encode_number("1.0", flags),);
         }
 
+        #[test]
+        fn TEST_encode_number_THEN_decode_number__TILDE_WHOLE__ROUND_TRIP() {
+            let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
+            let encoded = encode_number("1000.000", flags).unwrap();
+
+            assert_eq!("1~3", encoded.as_ref());
+            assert_eq!(
+                Ok(Cow::Owned("1000".to_string())),
+                decode_number(encoded.as_ref(), flags),
+            );
+        }
 
         #[test]
         fn TEST_encode_number_THEN_decode_number__TRIM_FRAC__ROUND_TRIP() {
@@ -223,6 +379,32 @@ mod tests {
             );
         }
 
+        #[test]
+        fn TEST_encode_number__TILDE_WHOLE__COMPACTS_RUNS_OF_THREE_OR_MORE() {
+            assert_eq!(
+                Ok(Cow::Owned("1~3.000".to_string())),
+                encode_number("1000.000", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(
+                Ok(Cow::Owned("12~5.5".to_string())),
+                encode_number("1200000.5", Flags::TILDE_WHOLE),
+            );
+            assert_eq!(Ok(Cow::Borrowed("120.5")), encode_number("120.5", Flags::TILDE_WHOLE),);
+            assert_eq!(
+                Ok(Cow::Owned("1~3".to_string())),
+                encode_number("1000", Flags::TILDE_WHOLE),
+            );
+        }
+
+        #[test]
+        fn TEST_encode_number__TILDE_WHOLE__IS_IDEMPOTENT() {
+            let flags = Flags::TILDE_WHOLE;
+            let once = encode_number("1000", flags).unwrap();
+            let twice = encode_number(once.as_ref(), flags).unwrap();
+
+            assert_eq!("1~3", once.as_ref());
+            assert_eq!(Cow::Borrowed(once.as_ref()), twice);
+        }
 
         #[test]
         fn TEST_encode_number__TRIM_FRAC__DROPS_TRAILING_FRACTIONAL_ZEROS() {
@@ -230,24 +412,17 @@ mod tests {
                 Ok(Cow::Owned("6.6153".to_string())),
                 encode_number("6.61530000", Flags::TRIM_FRAC),
             );
-            assert_eq!(
-                Ok(Cow::Owned("5".to_string())),
-                encode_number("5.0", Flags::TRIM_FRAC),
-            );
+            assert_eq!(Ok(Cow::Owned("5".to_string())), encode_number("5.0", Flags::TRIM_FRAC),);
             assert_eq!(
                 Ok(Cow::Owned("5".to_string())),
                 encode_number("5.000", Flags::TRIM_FRAC),
             );
-            assert_eq!(
-                Ok(Cow::Borrowed("200.3")),
-                encode_number("200.3", Flags::TRIM_FRAC),
-            );
+            assert_eq!(Ok(Cow::Borrowed("200.3")), encode_number("200.3", Flags::TRIM_FRAC),);
             assert_eq!(
                 Ok(Cow::Owned("-1.25".to_string())),
                 encode_number("-1.2500", Flags::TRIM_FRAC),
             );
         }
-
 
         #[test]
         fn TEST_encode_number__TRIM_FRAC__IS_IDEMPOTENT() {
@@ -259,21 +434,19 @@ mod tests {
             assert_eq!(Cow::Borrowed(once.as_ref()), twice);
         }
 
-
         #[test]
         fn TEST_encode_number__TRIM_FRAC__LEAVES_NON_DECIMALS_UNCHANGED() {
-            assert_eq!(
-                Ok(Cow::Borrowed("5")),
-                encode_number("5", Flags::TRIM_FRAC),
-            );
-            assert_eq!(
-                Ok(Cow::Borrowed("btc")),
-                encode_number("btc", Flags::TRIM_FRAC),
-            );
-            assert_eq!(
-                Ok(Cow::Borrowed("1.2.3")),
-                encode_number("1.2.3", Flags::TRIM_FRAC),
-            );
+            assert_eq!(Ok(Cow::Borrowed("5")), encode_number("5", Flags::TRIM_FRAC),);
+            assert_eq!(Ok(Cow::Borrowed("btc")), encode_number("btc", Flags::TRIM_FRAC),);
+            assert_eq!(Ok(Cow::Borrowed("1.2.3")), encode_number("1.2.3", Flags::TRIM_FRAC),);
+        }
+
+        #[test]
+        fn TEST_encode_number__TRIM_FRAC__OR__TILDE_WHOLE__TRIMS_THEN_COMPACTS() {
+            let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
+
+            assert_eq!(Ok(Cow::Owned("1~3".to_string())), encode_number("1000.000", flags),);
+            assert_eq!(Ok(Cow::Owned("1.23".to_string())), encode_number("1.2300", flags),);
         }
     }
 }

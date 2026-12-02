@@ -175,7 +175,6 @@ mod tests {
             assert!(!flags.is_empty());
         }
 
-
         #[test]
         fn TEST_Flags_Display_FORMATS_BITS() {
             assert_eq!("EMPTY", Flags::EMPTY.to_string());
@@ -190,7 +189,6 @@ mod tests {
             );
         }
 
-
         #[test]
         fn TEST_Flags__EMPTY__AND_empty_ARE_PASS_THROUGH() {
             assert!(Flags::EMPTY.is_empty());
@@ -199,7 +197,6 @@ mod tests {
             assert_eq!(Ok(()), Flags::EMPTY.validate_for_encode());
         }
 
-
         #[test]
         fn TEST_Flags_validate_for_encode_ACCEPTS_SINGLE_WHOLE_CODEC() {
             assert_eq!(Ok(()), Flags::TILDE_WHOLE.validate_for_encode());
@@ -207,7 +204,6 @@ mod tests {
             assert_eq!(Ok(()), (Flags::TRIM_FRAC | Flags::TILDE_WHOLE).validate_for_encode(),);
             assert_eq!(Ok(()), (Flags::TRIM_FRAC | Flags::BASE52_WHOLE).validate_for_encode(),);
         }
-
 
         #[test]
         fn TEST_Flags_validate_for_encode_REJECTS_BOTH_WHOLE_CODECS() {
