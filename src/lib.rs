@@ -8,8 +8,9 @@
 //! compact archive or stream does not need.
 //!
 //! This revision publishes [`Flags`], [`encode_number`], [`decode_number`],
-//! and the error types [`DecodeError`], [`EncodeError`], and
-//! [`StreamError`]. Text and streaming APIs are not published yet.
+//! [`encode_text`], [`decode_text`], and the error types [`DecodeError`],
+//! [`EncodeError`], and [`StreamError`]. Streaming transducers are not
+//! published yet.
 
 
 mod error;
@@ -29,6 +30,10 @@ pub use number::{
     decode_number,
     encode_number,
 };
+pub use text::{
+    decode_text,
+    encode_text,
+};
 
 
 #[cfg(test)]
@@ -38,7 +43,9 @@ mod tests {
 
     use crate::{
         decode_number,
+        decode_text,
         encode_number,
+        encode_text,
         DecodeError,
         EncodeError,
         Flags,
@@ -75,6 +82,18 @@ mod tests {
             encode_number("1.2300", Flags::TRIM_FRAC),
         );
         assert_eq!(Ok(Cow::Borrowed("1.23")), decode_number("1.23", Flags::TRIM_FRAC),);
+    }
+
+    #[test]
+    fn TEST_CRATE_ROOT_EXPORTS_encode_text_AND_decode_text() {
+        assert_eq!(
+            Ok(Cow::Owned(r#"{"p":"1.23"}"#.to_string())),
+            encode_text(r#"{"p":"1.2300"}"#, Flags::TRIM_FRAC),
+        );
+        assert_eq!(
+            Ok(Cow::Borrowed(r#"{"p":"1.23"}"#)),
+            decode_text(r#"{"p":"1.23"}"#, Flags::TRIM_FRAC),
+        );
     }
 }
 

@@ -26,6 +26,8 @@ pub enum DecodeError {
     FlagMismatch,
     /// The compact spelling is not well-formed for the supplied flags.
     MalformedCompactForm,
+    /// Input ended while still inside a quoted field.
+    UnfinishedQuote,
 }
 
 // Trait implementations
@@ -38,6 +40,7 @@ impl std_fmt::Display for DecodeError {
         match self {
             Self::FlagMismatch => f.write_str("decode flags do not match the compact form"),
             Self::MalformedCompactForm => f.write_str("malformed compact decimal form"),
+            Self::UnfinishedQuote => f.write_str("input ended while inside a quoted field"),
         }
     }
 }
@@ -57,6 +60,8 @@ impl std_error::Error for DecodeError {
 pub enum EncodeError {
     /// `TILDE_WHOLE` and `BASE52_WHOLE` were both set on encode.
     ConflictingWholeCodecs,
+    /// Input ended while still inside a quoted field.
+    UnfinishedQuote,
 }
 
 // Trait implementations
@@ -70,6 +75,7 @@ impl std_fmt::Display for EncodeError {
             Self::ConflictingWholeCodecs => {
                 f.write_str("TILDE_WHOLE and BASE52_WHOLE are mutually exclusive on encode")
             },
+            Self::UnfinishedQuote => f.write_str("input ended while inside a quoted field"),
         }
     }
 }
@@ -124,7 +130,10 @@ impl std_error::Error for StreamError {
 
 impl From<DecodeError> for StreamError {
     fn from(error : DecodeError) -> Self {
-        Self::Decode(error)
+        match error {
+            DecodeError::UnfinishedQuote => Self::UnfinishedQuote,
+            other => Self::Decode(other),
+        }
     }
 }
 
@@ -136,7 +145,10 @@ impl From<std_io::Error> for StreamError {
 
 impl From<EncodeError> for StreamError {
     fn from(error : EncodeError) -> Self {
-        Self::Encode(error)
+        match error {
+            EncodeError::UnfinishedQuote => Self::UnfinishedQuote,
+            other => Self::Encode(other),
+        }
     }
 }
 
@@ -175,6 +187,14 @@ mod tests {
                 DecodeError::MalformedCompactForm.to_string(),
             );
         }
+
+        #[test]
+        fn TEST_DecodeError_Display_FOR_UnfinishedQuote() {
+            assert_eq!(
+                "input ended while inside a quoted field",
+                DecodeError::UnfinishedQuote.to_string(),
+            );
+        }
     }
 
 
@@ -196,6 +216,14 @@ mod tests {
             assert_eq!(
                 "TILDE_WHOLE and BASE52_WHOLE are mutually exclusive on encode",
                 EncodeError::ConflictingWholeCodecs.to_string(),
+            );
+        }
+
+        #[test]
+        fn TEST_EncodeError_Display_FOR_UnfinishedQuote() {
+            assert_eq!(
+                "input ended while inside a quoted field",
+                EncodeError::UnfinishedQuote.to_string(),
             );
         }
 

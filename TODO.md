@@ -13,7 +13,7 @@
 * [x] ~~~Module layout (`error`, `flags`, `number`, `stream`, `text`) and public error types~~~ - ✅;
 * [x] ~~~Runtime `Flags` (`TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`); empty flags pass through~~~ - ✅;
 * [x] ~~~`encode_number` / `decode_number` (string first, flags last); `TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`~~~ - ✅;
-* [ ] `encode_text` / `decode_text` (quoted-decimal scan);
+* [x] ~~~`encode_text` / `decode_text` (quoted-decimal scan)~~~ - ✅;
 * [ ] Streaming `Encoder` / `Decoder` (`push` / `finish`);
 * [x] ~~~Mutual exclusion of `TILDE_WHOLE` and `BASE52_WHOLE` on encode (`Flags::validate_for_encode`)~~~ - ✅;
 * [x] ~~~Decode requires the same flags as encode (else hard error) for tilde/base52 forms~~~ - ✅;
