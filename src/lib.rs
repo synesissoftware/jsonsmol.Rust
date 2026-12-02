@@ -8,9 +8,9 @@
 //! compact archive or stream does not need.
 //!
 //! This revision publishes [`Flags`], [`encode_number`], [`decode_number`],
-//! [`encode_text`], [`decode_text`], and the error types [`DecodeError`],
-//! [`EncodeError`], and [`StreamError`]. Streaming transducers are not
-//! published yet.
+//! [`encode_text`], [`decode_text`], streaming [`Decoder`] / [`Encoder`],
+//! and the error types [`DecodeError`], [`EncodeError`], and
+//! [`StreamError`].
 
 
 mod error;
@@ -30,6 +30,10 @@ pub use number::{
     decode_number,
     encode_number,
 };
+pub use stream::{
+    Decoder,
+    Encoder,
+};
 pub use text::{
     decode_text,
     encode_text,
@@ -47,7 +51,9 @@ mod tests {
         encode_number,
         encode_text,
         DecodeError,
+        Decoder,
         EncodeError,
+        Encoder,
         Flags,
         StreamError,
     };
@@ -59,6 +65,22 @@ mod tests {
     fn TEST_CRATE_IDENTITY_VALUES() {
         assert_eq!("jsonsmol", env!("CARGO_PKG_NAME"));
         assert_eq!("0.0.0", env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn TEST_CRATE_ROOT_EXPORTS_Decoder_AND_Encoder() {
+        let mut decoder = Decoder::new(Flags::TRIM_FRAC);
+        let mut encoder = Encoder::new(Flags::TRIM_FRAC).unwrap();
+        let mut buf = Vec::new();
+
+        decoder.push(r#"{"p":"1.2300"}"#, &mut buf).unwrap();
+        decoder.finish(&mut buf).unwrap();
+        assert_eq!(br#"{"p":"1.23"}"#, &buf[..]);
+
+        buf.clear();
+        encoder.push(r#"{"p":"1.2300"}"#, &mut buf).unwrap();
+        encoder.finish(&mut buf).unwrap();
+        assert_eq!(br#"{"p":"1.23"}"#, &buf[..]);
     }
 
     #[test]
