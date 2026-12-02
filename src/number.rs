@@ -255,15 +255,20 @@ mod tests {
         use super::super::{
             decode_number,
             encode_number,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            trim_frac_decimal,
         };
 
         use crate::{
-            error::DecodeError,
+            error::{
+                DecodeError,
+                EncodeError,
+            },
             flags::Flags,
         };
 
         use std::borrow::Cow;
-
 
         #[test]
         fn TEST_decode_number_WITH_tilde_WITHOUT__TILDE_WHOLE__IS_FlagMismatch() {
@@ -330,15 +335,20 @@ mod tests {
         use super::super::{
             decode_number,
             encode_number,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            trim_frac_decimal,
         };
 
         use crate::{
-            error::EncodeError,
+            error::{
+                DecodeError,
+                EncodeError,
+            },
             flags::Flags,
         };
 
         use std::borrow::Cow;
-
 
         #[test]
         fn TEST_encode_number_AND_decode_number_WITH__EMPTY__Flags_ARE_PASS_THROUGH() {
@@ -447,6 +457,198 @@ mod tests {
 
             assert_eq!(Ok(Cow::Owned("1~3".to_string())), encode_number("1000.000", flags),);
             assert_eq!(Ok(Cow::Owned("1.23".to_string())), encode_number("1.2300", flags),);
+        }
+    }
+
+    mod TEST_tilde_decode_whole {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            decode_number,
+            encode_number,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            trim_frac_decimal,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+        #[test]
+        fn TEST_tilde_decode_whole_EXPANDS_SIGNED_AND_FRACTIONAL_FORMS() {
+            assert_eq!(Ok("1000".to_string()), tilde_decode_whole("1~3"));
+            assert_eq!(Ok("1200000.5".to_string()), tilde_decode_whole("12~5.5"));
+            assert_eq!(Ok("1000.000".to_string()), tilde_decode_whole("1~3.000"));
+            assert_eq!(Ok("-1000".to_string()), tilde_decode_whole("-1~3"));
+            assert_eq!(Ok("-1200000.5".to_string()), tilde_decode_whole("-12~5.5"));
+            assert_eq!(Ok("10000".to_string()), tilde_decode_whole("1~4"));
+            assert_eq!(Ok("12000.34".to_string()), tilde_decode_whole("12~3.34"));
+        }
+
+        #[test]
+        fn TEST_tilde_decode_whole_REJECTS_MALFORMED_FORMS() {
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole(""),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1000"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("~3"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~2"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~03"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~0"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~~3"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~3~1"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("a~3"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~3a"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~.5"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~3."),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~3.x"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("1~3.1.2"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("-~3"),);
+            assert_eq!(Err(DecodeError::MalformedCompactForm), tilde_decode_whole("+1~3"),);
+        }
+
+        #[test]
+        fn TEST_tilde_decode_whole_ROUND_TRIPS_WITH_tilde_encode_whole() {
+            for s in ["1000", "1000.000", "1200000.5", "-1000", "-1200000.50", "9000.001"] {
+                let encoded = tilde_encode_whole(s).unwrap();
+                let decoded = tilde_decode_whole(&encoded).unwrap();
+
+                assert_eq!(s, decoded.as_str());
+            }
+        }
+    }
+
+    mod TEST_tilde_encode_whole {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            decode_number,
+            encode_number,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            trim_frac_decimal,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+        #[test]
+        fn TEST_tilde_encode_whole_COMPACTS_RUNS_OF_THREE_OR_MORE() {
+            assert_eq!(Some("1~3".to_string()), tilde_encode_whole("1000"));
+            assert_eq!(Some("1~3.000".to_string()), tilde_encode_whole("1000.000"));
+            assert_eq!(Some("12~5.5".to_string()), tilde_encode_whole("1200000.5"));
+            assert_eq!(Some("1~4".to_string()), tilde_encode_whole("10000"));
+            assert_eq!(Some("12~3.34".to_string()), tilde_encode_whole("12000.34"));
+            assert_eq!(Some("-1~3".to_string()), tilde_encode_whole("-1000"));
+            assert_eq!(Some("-12~5.5".to_string()), tilde_encode_whole("-1200000.5"));
+            assert_eq!(Some("01~3".to_string()), tilde_encode_whole("01000"));
+        }
+
+        #[test]
+        fn TEST_tilde_encode_whole_RETURNS_None_WHEN_ALREADY_COMPACT_OR_INELIGIBLE() {
+            assert_eq!(None, tilde_encode_whole("1~3"));
+            assert_eq!(None, tilde_encode_whole("12~5.5"));
+            assert_eq!(None, tilde_encode_whole(""));
+            assert_eq!(None, tilde_encode_whole("0"));
+            assert_eq!(None, tilde_encode_whole("000"));
+            assert_eq!(None, tilde_encode_whole("0000"));
+            assert_eq!(None, tilde_encode_whole("100"));
+            assert_eq!(None, tilde_encode_whole("120.5"));
+            assert_eq!(None, tilde_encode_whole("120.50"));
+            assert_eq!(None, tilde_encode_whole("120.500"));
+            assert_eq!(None, tilde_encode_whole("120.5000"));
+            assert_eq!(None, tilde_encode_whole("10.000"));
+            assert_eq!(None, tilde_encode_whole("btc"));
+            assert_eq!(None, tilde_encode_whole("1."));
+            assert_eq!(None, tilde_encode_whole("1.x"));
+            assert_eq!(None, tilde_encode_whole(".1000"));
+            assert_eq!(None, tilde_encode_whole("-.1000"));
+            assert_eq!(None, tilde_encode_whole("+1000"));
+            assert_eq!(None, tilde_encode_whole("1.2.3"));
+            assert_eq!(None, tilde_encode_whole("a1000"));
+            assert_eq!(None, tilde_encode_whole("1000a"));
+        }
+    }
+
+    mod TEST_trim_frac_decimal {
+        #![allow(non_snake_case)]
+        #![cfg_attr(debug_assertions, allow(unused_imports))]
+
+        use super::super::{
+            decode_number,
+            encode_number,
+            tilde_decode_whole,
+            tilde_encode_whole,
+            trim_frac_decimal,
+        };
+
+        use crate::{
+            error::{
+                DecodeError,
+                EncodeError,
+            },
+            flags::Flags,
+        };
+
+        use std::borrow::Cow;
+
+        #[test]
+        fn TEST_trim_frac_decimal_PRESERVES_SIGN_AND_WHOLE_DIGITS() {
+            assert_eq!(Some(Cow::Owned("-1.25".to_string())), trim_frac_decimal("-1.2500"),);
+            assert_eq!(Some(Cow::Owned("-5".to_string())), trim_frac_decimal("-5.000"),);
+            assert_eq!(Some(Cow::Owned("01.5".to_string())), trim_frac_decimal("01.50"),);
+            assert_eq!(Some(Cow::Owned("0".to_string())), trim_frac_decimal("0.0"),);
+            assert_eq!(Some(Cow::Owned("0".to_string())), trim_frac_decimal("0.000"),);
+            assert_eq!(Some(Cow::Owned("-0.1".to_string())), trim_frac_decimal("-0.100"),);
+        }
+
+        #[test]
+        fn TEST_trim_frac_decimal_RETURNS_Borrowed_WHEN_ALREADY_TRIMMED() {
+            assert_eq!(Some(Cow::Borrowed("1.23")), trim_frac_decimal("1.23"));
+            assert_eq!(Some(Cow::Borrowed("200.3")), trim_frac_decimal("200.3"));
+            assert_eq!(Some(Cow::Borrowed("-1.25")), trim_frac_decimal("-1.25"));
+            assert_eq!(Some(Cow::Borrowed("1.")), trim_frac_decimal("1."));
+            assert_eq!(Some(Cow::Borrowed("0.1")), trim_frac_decimal("0.1"));
+        }
+
+        #[test]
+        fn TEST_trim_frac_decimal_RETURNS_None_FOR_NON_DOTTED_DECIMALS() {
+            assert_eq!(None, trim_frac_decimal(""));
+            assert_eq!(None, trim_frac_decimal("5"));
+            assert_eq!(None, trim_frac_decimal("-5"));
+            assert_eq!(None, trim_frac_decimal("btc"));
+            assert_eq!(None, trim_frac_decimal(".5"));
+            assert_eq!(None, trim_frac_decimal("-.5"));
+            assert_eq!(None, trim_frac_decimal("."));
+            assert_eq!(None, trim_frac_decimal("1.2.3"));
+            assert_eq!(None, trim_frac_decimal("1.2x"));
+            assert_eq!(None, trim_frac_decimal("a.5"));
+            assert_eq!(None, trim_frac_decimal("+1.50"));
+            assert_eq!(None, trim_frac_decimal("1..0"));
+        }
+
+        #[test]
+        fn TEST_trim_frac_decimal_TRIMS_TRAILING_FRACTIONAL_ZEROS() {
+            assert_eq!(Some(Cow::Owned("6.6153".to_string())), trim_frac_decimal("6.61530000"),);
+            assert_eq!(Some(Cow::Owned("5".to_string())), trim_frac_decimal("5.0"),);
+            assert_eq!(Some(Cow::Owned("5".to_string())), trim_frac_decimal("5.000"),);
+            assert_eq!(Some(Cow::Owned("1.23".to_string())), trim_frac_decimal("1.2300"),);
+            assert_eq!(Some(Cow::Owned("1000".to_string())), trim_frac_decimal("1000.000"),);
         }
     }
 }
