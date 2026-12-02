@@ -30,8 +30,9 @@
 ## Packaging improvements
 
 * [ ] Publish 0.0.0 to crates.io after the boilerplate is reviewed;
-* [ ] Full README.md (badges, DX, Dependencies, Components, etc.);
-* [ ] Examples covering each public behaviour, finished by 0.1.0;
+* [x] ~~~README.md Components (Flags, number, text, stream) + Examples~~~ - ✅;
+* [ ] README badges / full DX / Dependencies catalogue (with 0.1.0);
+* [x] ~~~Examples covering number, text, and stream layers~~~ - ✅;
 * [ ] Rewire research `book-shrinker` onto **jsonsmol**;
 * [ ] Criterion benches on realistic JSONL book lines;
 
