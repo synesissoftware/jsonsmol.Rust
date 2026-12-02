@@ -19,8 +19,14 @@ use crate::{
     flags::Flags,
 };
 
+use base_traits::IsZero as _;
+
 use std::borrow::Cow;
 
+
+/* /////////////////////////////////////////////////////////////////////////
+ * constants
+ */
 
 const BASE52_DIGITS : &[u8; 52] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -46,7 +52,7 @@ pub fn encode_number<'a>(
 ) -> Result<Cow<'a, str>, EncodeError> {
     flags.validate_for_encode()?;
 
-    if flags.is_empty() {
+    if flags.is_zero() {
         return Ok(Cow::Borrowed(s));
     }
 
@@ -98,7 +104,7 @@ pub fn decode_number<'a>(
     s : &'a str,
     flags : Flags,
 ) -> Result<Cow<'a, str>, DecodeError> {
-    if flags.is_empty() {
+    if flags.is_zero() {
         return Ok(Cow::Borrowed(s));
     }
 
@@ -142,9 +148,9 @@ pub fn decode_number<'a>(
 /// digits. Returns [`Cow::Borrowed`] when already trimmed.
 fn trim_frac_decimal(s : &str) -> Option<Cow<'_, str>> {
     let body = s.strip_prefix('-').unwrap_or(s);
-    let (int, frac) = body.split_once('.')?;
+    let (whole, frac) = body.split_once('.')?;
 
-    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || !frac.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
 
@@ -155,10 +161,10 @@ fn trim_frac_decimal(s : &str) -> Option<Cow<'_, str>> {
     }
 
     let sign = &s[..s.len() - body.len()];
-    let mut out = String::with_capacity(sign.len() + int.len() + 1 + kept.len());
+    let mut out = String::with_capacity(sign.len() + whole.len() + 1 + kept.len());
 
     out.push_str(sign);
-    out.push_str(int);
+    out.push_str(whole);
     if !kept.is_empty() {
         out.push('.');
         out.push_str(kept);
@@ -177,22 +183,22 @@ fn tilde_encode_whole(s : &str) -> Option<String> {
     }
 
     let body = s.strip_prefix('-').unwrap_or(s);
-    let (int, frac) = match body.split_once('.') {
-        Some((int, frac)) => {
+    let (whole, frac) = match body.split_once('.') {
+        Some((whole, frac)) => {
             if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            (int, Some(frac))
+            (whole, Some(frac))
         },
         None => (body, None),
     };
 
-    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) {
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
 
-    let sig = int.trim_end_matches('0');
-    let zeros = int.len() - sig.len();
+    let sig = whole.trim_end_matches('0');
+    let zeros = whole.len() - sig.len();
 
     if sig.is_empty() || zeros < 3 {
         return None;
@@ -268,25 +274,25 @@ fn base52_encode_whole(s : &str) -> Option<String> {
     }
 
     let body = s.strip_prefix('-').unwrap_or(s);
-    let (int, frac) = match body.split_once('.') {
-        Some((int, frac)) => {
+    let (whole, frac) = match body.split_once('.') {
+        Some((whole, frac)) => {
             if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            (int, Some(frac))
+            (whole, Some(frac))
         },
         None => (body, None),
     };
 
-    if int.is_empty() || !int.bytes().all(|b| b.is_ascii_digit()) {
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
 
-    if int.len() > 1 && int.starts_with('0') {
+    if whole.len() > 1 && whole.starts_with('0') {
         return None;
     }
 
-    let n : u128 = int.parse().ok()?;
+    let n : u128 = whole.parse().ok()?;
     let encoded = to_base52(n);
     let sign = &s[..s.len() - body.len()];
     let mut out = String::with_capacity(sign.len() + encoded.len() + frac.map_or(0, |f| f.len() + 1));
@@ -304,21 +310,21 @@ fn base52_encode_whole(s : &str) -> Option<String> {
 /// Expands a base-52 whole part to decimal digits.
 fn base52_decode_whole(s : &str) -> Result<String, DecodeError> {
     let body = s.strip_prefix('-').unwrap_or(s);
-    let (int, frac) = match body.split_once('.') {
-        Some((int, frac)) => {
+    let (whole, frac) = match body.split_once('.') {
+        Some((whole, frac)) => {
             if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(DecodeError::MalformedCompactForm);
             }
-            (int, Some(frac))
+            (whole, Some(frac))
         },
         None => (body, None),
     };
 
-    if int.is_empty() || !int.bytes().all(is_base52_digit) {
+    if whole.is_empty() || !whole.bytes().all(is_base52_digit) {
         return Err(DecodeError::MalformedCompactForm);
     }
 
-    let n = from_base52(int)?;
+    let n = from_base52(whole)?;
     let sign = &s[..s.len() - body.len()];
     let decimal = n.to_string();
     let mut out = String::with_capacity(sign.len() + decimal.len() + frac.map_or(0, |f| f.len() + 1));

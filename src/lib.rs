@@ -58,6 +58,8 @@ mod tests {
         StreamError,
     };
 
+    use base_traits::IsZero as _;
+
     use std::borrow::Cow;
 
 
@@ -93,7 +95,7 @@ mod tests {
 
     #[test]
     fn TEST_CRATE_ROOT_EXPORTS_Flags() {
-        assert!(Flags::EMPTY.is_empty());
+        assert!(Flags::EMPTY.is_zero());
         assert_eq!(Ok(()), Flags::TRIM_FRAC.validate_for_encode());
     }
 

@@ -9,6 +9,13 @@
 
 use crate::error::EncodeError;
 
+use base_traits::{
+    IsDefault,
+    IsEmpty,
+    IsZero,
+    Zero,
+};
+
 use std::{
     fmt as std_fmt,
     ops as std_ops,
@@ -54,11 +61,6 @@ impl Flags {
 // Nonmutating methods
 
 impl Flags {
-    /// Returns `true` when no flags are set.
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-
     /// Returns `true` when every bit in `other` is set in `self`.
     pub const fn contains(
         self,
@@ -73,6 +75,23 @@ impl Flags {
         other : Self,
     ) -> bool {
         (self.0 & other.0) != 0
+    }
+
+    /// Returns `true` when every defined flag bit is set.
+    ///
+    /// Defined bits are [`TRIM_FRAC`](Self::TRIM_FRAC),
+    /// [`TILDE_WHOLE`](Self::TILDE_WHOLE), and
+    /// [`BASE52_WHOLE`](Self::BASE52_WHOLE). This can be `true` for a set
+    /// that [`validate_for_encode`](Self::validate_for_encode) rejects.
+    pub const fn is_all(self) -> bool {
+        let defined = Self::TRIM_FRAC.union(Self::TILDE_WHOLE).union(Self::BASE52_WHOLE);
+
+        self.contains(defined)
+    }
+
+    /// Returns `true` when no flag bits are set.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
     }
 
     /// Returns the bitwise union of `self` and `other`.
@@ -149,6 +168,30 @@ impl std_fmt::Display for Flags {
     }
 }
 
+impl IsDefault for Flags {
+    fn is_default(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl IsEmpty for Flags {
+    fn is_empty(&self) -> bool {
+        Flags::is_empty(*self)
+    }
+}
+
+impl IsZero for Flags {
+    fn is_zero(&self) -> bool {
+        self.is_empty()
+    }
+}
+
+impl Zero for Flags {
+    fn zero() -> Self {
+        Self::EMPTY
+    }
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -164,6 +207,13 @@ mod tests {
 
         use crate::error::EncodeError;
 
+        use base_traits::{
+            IsDefault as _,
+            IsEmpty,
+            IsZero as _,
+            Zero as _,
+        };
+
 
         #[test]
         fn TEST_Flags_BitOr_AND_contains() {
@@ -173,7 +223,7 @@ mod tests {
             assert!(flags.contains(Flags::TILDE_WHOLE));
             assert!(!flags.contains(Flags::BASE52_WHOLE));
             assert!(flags.contains(Flags::TRIM_FRAC | Flags::TILDE_WHOLE));
-            assert!(!flags.is_empty());
+            assert!(!flags.is_zero());
         }
 
         #[test]
@@ -191,9 +241,46 @@ mod tests {
         }
 
         #[test]
-        fn TEST_Flags__EMPTY__AND_empty_ARE_PASS_THROUGH() {
+        fn TEST_Flags_IsDefault() {
+            assert!(Flags::EMPTY.is_default());
+            assert!(Flags::default().is_default());
+            assert!(!Flags::TRIM_FRAC.is_default());
+        }
+
+        #[test]
+        fn TEST_Flags_IsEmpty() {
+            assert!(IsEmpty::is_empty(&Flags::EMPTY));
+            assert!(IsEmpty::is_empty(&Flags::empty()));
+            assert!(!IsEmpty::is_empty(&Flags::TRIM_FRAC));
+        }
+
+        #[test]
+        fn TEST_Flags_is_all() {
+            let all = Flags::TRIM_FRAC | Flags::TILDE_WHOLE | Flags::BASE52_WHOLE;
+
+            assert!(all.is_all());
+            assert!(!Flags::EMPTY.is_all());
+            assert!(!(Flags::TRIM_FRAC | Flags::TILDE_WHOLE).is_all());
+        }
+
+        #[test]
+        fn TEST_Flags_is_empty() {
             assert!(Flags::EMPTY.is_empty());
             assert!(Flags::empty().is_empty());
+            assert!(!Flags::TRIM_FRAC.is_empty());
+        }
+
+        #[test]
+        fn TEST_Flags_IsZero_AND_Zero() {
+            assert_eq!(Flags::EMPTY, Flags::zero());
+            assert!(Flags::zero().is_zero());
+            assert!(!Flags::TRIM_FRAC.is_zero());
+        }
+
+        #[test]
+        fn TEST_Flags__EMPTY__AND_empty_ARE_PASS_THROUGH() {
+            assert!(Flags::EMPTY.is_zero());
+            assert!(Flags::empty().is_zero());
             assert_eq!(Flags::EMPTY, Flags::default());
             assert_eq!(Ok(()), Flags::EMPTY.validate_for_encode());
         }

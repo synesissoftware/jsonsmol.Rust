@@ -22,6 +22,8 @@ use crate::{
     },
 };
 
+use base_traits::IsZero as _;
+
 use std::{
     borrow::Cow,
     io as std_io,
@@ -71,7 +73,7 @@ impl Decoder {
         if self.scan.done {
             return Ok(());
         }
-        if self.flags.is_empty() {
+        if self.flags.is_zero() {
             out.write_all(chunk.as_bytes())?;
 
             return Ok(());
@@ -97,7 +99,7 @@ impl Decoder {
         &mut self,
         _out : &mut impl std_io::Write,
     ) -> Result<(), StreamError> {
-        if self.flags.is_empty() {
+        if self.flags.is_zero() {
             self.scan.done = true;
 
             return Ok(());
@@ -153,7 +155,7 @@ impl Encoder {
         if self.scan.done {
             return Ok(());
         }
-        if self.flags.is_empty() {
+        if self.flags.is_zero() {
             out.write_all(chunk.as_bytes())?;
 
             return Ok(());
@@ -179,7 +181,7 @@ impl Encoder {
         &mut self,
         _out : &mut impl std_io::Write,
     ) -> Result<(), StreamError> {
-        if self.flags.is_empty() {
+        if self.flags.is_zero() {
             self.scan.done = true;
 
             return Ok(());

@@ -21,6 +21,8 @@ use crate::{
     },
 };
 
+use base_traits::IsZero as _;
+
 use std::borrow::Cow;
 
 
@@ -41,7 +43,7 @@ pub fn encode_text<'a>(
     s : &'a str,
     flags : Flags,
 ) -> Result<Cow<'a, str>, EncodeError> {
-    if flags.is_empty() {
+    if flags.is_zero() {
         return Ok(Cow::Borrowed(s));
     }
 
@@ -66,7 +68,7 @@ pub fn decode_text<'a>(
     s : &'a str,
     flags : Flags,
 ) -> Result<Cow<'a, str>, DecodeError> {
-    if flags.is_empty() {
+    if flags.is_zero() {
         return Ok(Cow::Borrowed(s));
     }
 

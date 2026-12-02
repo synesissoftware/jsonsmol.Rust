@@ -42,7 +42,7 @@ exchange's original padding on decode.
 
 ## Developer Experience
 
-Rust **1.74** or newer. There are no runtime dependencies.
+Rust **1.74** or newer. The only runtime dependency is **base-traits**.
 
 ```bash
 cargo test --all-targets --locked
