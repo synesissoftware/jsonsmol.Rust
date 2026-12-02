@@ -64,7 +64,7 @@ mod tests {
     #[test]
     fn TEST_CRATE_IDENTITY_VALUES() {
         assert_eq!("jsonsmol", env!("CARGO_PKG_NAME"));
-        assert_eq!("0.0.0", env!("CARGO_PKG_VERSION"));
+        assert_eq!("0.1.0", env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

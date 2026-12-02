@@ -25,10 +25,7 @@ fn main() {
 
     println!("input:   {input}");
     println!("encoded: {encoded}");
-    println!(
-        "decoded: {}",
-        decode_text(encoded.as_ref(), flags).expect("decode"),
-    );
+    println!("decoded: {}", decode_text(encoded.as_ref(), flags).expect("decode"),);
 }
 
 // ///////////////////////////// end of file //////////////////////////// //

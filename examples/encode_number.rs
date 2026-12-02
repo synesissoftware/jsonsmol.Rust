@@ -23,10 +23,7 @@ fn main() {
 
     println!("input:   {input}");
     println!("encoded: {encoded}");
-    println!(
-        "decoded: {}",
-        decode_number(encoded.as_ref(), flags).expect("decode"),
-    );
+    println!("decoded: {}", decode_number(encoded.as_ref(), flags).expect("decode"),);
 }
 
 // ///////////////////////////// end of file //////////////////////////// //

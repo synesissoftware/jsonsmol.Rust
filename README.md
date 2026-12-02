@@ -1,9 +1,20 @@
 # jsonsmol <!-- omit in toc -->
 
+Compact quoted decimal strings in JSON financial data (for Rust).
+
+![Language](https://img.shields.io/badge/Rust-000000?style=flat&logo=rust&logoColor=white)
+[![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
+[![Crates.io](https://img.shields.io/crates/v/jsonsmol.svg)](https://crates.io/crates/jsonsmol)
+[![GitHub release](https://img.shields.io/github/v/release/synesissoftware/jsonsmol.Rust.svg)](https://github.com/synesissoftware/jsonsmol.Rust/releases/latest)
+![MSRV](https://img.shields.io/badge/MSRV-1.74-lightgrey)
+[![CI](https://github.com/synesissoftware/jsonsmol.Rust/actions/workflows/ci.yml/badge.svg)](https://github.com/synesissoftware/jsonsmol.Rust/actions/workflows/ci.yml)
+[![docs.rs](https://docs.rs/jsonsmol/badge.svg)](https://docs.rs/jsonsmol)
+
 
 ## Table of Contents <!-- omit in toc -->
 
 - [Introduction](#introduction)
+- [Developer Experience](#developer-experience)
 - [Installation](#installation)
 - [Examples](#examples)
 - [Components](#components)
@@ -17,8 +28,6 @@
 
 ## Introduction
 
-Compact quoted decimal strings in JSON financial data (for Rust).
-
 **jsonsmol** shrinks and restores quoted decimal strings inside JSON text.
 It is aimed at financial market data, where prices and quantities are almost
 always carried as fixed-precision decimal *strings* (for example
@@ -31,10 +40,36 @@ Encoding keeps the numeric value exact; it does not try to recreate the
 exchange's original padding on decode.
 
 
+## Developer Experience
+
+Rust **1.74** or newer. There are no runtime dependencies.
+
+```bash
+cargo test --all-targets --locked
+cargo run --example encode_number -- 1000.0000
+```
+
+Smallest use is one decimal string, with the same flags as `examples/encode_number.rs`:
+
+```rust
+use jsonsmol::{
+    decode_number,
+    encode_number,
+    Flags,
+};
+
+let flags = Flags::TRIM_FRAC | Flags::TILDE_WHOLE;
+let encoded = encode_number("1000.0000", flags).expect("encode");
+let decoded = decode_number(encoded.as_ref(), flags).expect("decode");
+```
+
+`TRIM_FRAC` drops trailing fractional zeros. `TILDE_WHOLE` rewrites a run of three or more whole-part zeros as `~N`, so `"1000.0000"` becomes `"1~3"`. Pass the same `flags` to `decode_number` to expand it again. Quoted JSON and streaming are covered under **Examples** and **Components**.
+
+
 ## Installation
 
 ```toml
-jsonsmol = { version = "0" }
+jsonsmol = { version = "0.1" }
 ```
 
 
