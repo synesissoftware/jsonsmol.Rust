@@ -248,6 +248,7 @@ mod tests {
     #![allow(non_snake_case)]
     #![cfg_attr(debug_assertions, allow(unused_imports))]
 
+
     mod TEST_decode_number {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
@@ -269,6 +270,7 @@ mod tests {
         };
 
         use std::borrow::Cow;
+
 
         #[test]
         fn TEST_decode_number_WITH_tilde_WITHOUT__TILDE_WHOLE__IS_FlagMismatch() {
@@ -328,6 +330,7 @@ mod tests {
         }
     }
 
+
     mod TEST_encode_number {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
@@ -349,6 +352,7 @@ mod tests {
         };
 
         use std::borrow::Cow;
+
 
         #[test]
         fn TEST_encode_number_AND_decode_number_WITH__EMPTY__Flags_ARE_PASS_THROUGH() {
@@ -460,6 +464,7 @@ mod tests {
         }
     }
 
+
     mod TEST_tilde_decode_whole {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
@@ -481,6 +486,7 @@ mod tests {
         };
 
         use std::borrow::Cow;
+
 
         #[test]
         fn TEST_tilde_decode_whole_EXPANDS_SIGNED_AND_FRACTIONAL_FORMS() {
@@ -525,6 +531,7 @@ mod tests {
         }
     }
 
+
     mod TEST_tilde_encode_whole {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
@@ -546,6 +553,7 @@ mod tests {
         };
 
         use std::borrow::Cow;
+
 
         #[test]
         fn TEST_tilde_encode_whole_COMPACTS_RUNS_OF_THREE_OR_MORE() {
@@ -585,6 +593,7 @@ mod tests {
         }
     }
 
+
     mod TEST_trim_frac_decimal {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
@@ -606,6 +615,7 @@ mod tests {
         };
 
         use std::borrow::Cow;
+
 
         #[test]
         fn TEST_trim_frac_decimal_PRESERVES_SIGN_AND_WHOLE_DIGITS() {

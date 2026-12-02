@@ -177,6 +177,7 @@ mod tests {
         }
     }
 
+
     mod TEST_EncodeError {
         #![allow(non_snake_case)]
         #![cfg_attr(debug_assertions, allow(unused_imports))]
