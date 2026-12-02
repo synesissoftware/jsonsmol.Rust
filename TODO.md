@@ -11,11 +11,11 @@
 ## Functional improvements
 
 * [x] ~~~Module layout (`error`, `flags`, `number`, `stream`, `text`) and public error types~~~ - ✅;
-* [ ] Runtime `Flags` (`TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`); empty flags pass through;
+* [x] ~~~Runtime `Flags` (`TRIM_FRAC`, `TILDE_WHOLE`, `BASE52_WHOLE`); empty flags pass through~~~ - ✅;
 * [ ] `encode_number` / `decode_number` (string first, flags last);
 * [ ] `encode_text` / `decode_text` (quoted-decimal scan);
 * [ ] Streaming `Encoder` / `Decoder` (`push` / `finish`);
-* [ ] Mutual exclusion of `TILDE_WHOLE` and `BASE52_WHOLE` on encode;
+* [x] ~~~Mutual exclusion of `TILDE_WHOLE` and `BASE52_WHOLE` on encode (`Flags::validate_for_encode`)~~~ - ✅;
 * [ ] Decode requires the same flags as encode (else hard error);
 * [ ] Unit tests for trim / tilde / base52 (+ valid combos);
 

@@ -7,7 +7,7 @@
 //! Those spellings preserve exact value, but they also pad weight that a
 //! compact archive or stream does not need.
 //!
-//! This revision publishes the error types [`DecodeError`],
+//! This revision publishes [`Flags`] and the error types [`DecodeError`],
 //! [`EncodeError`], and [`StreamError`]. Encode and decode APIs are not
 //! published yet.
 
@@ -24,6 +24,7 @@ pub use error::{
     EncodeError,
     StreamError,
 };
+pub use flags::Flags;
 
 
 #[cfg(test)]
@@ -34,6 +35,7 @@ mod tests {
     use crate::{
         DecodeError,
         EncodeError,
+        Flags,
         StreamError,
     };
 
@@ -50,6 +52,12 @@ mod tests {
         let _ = DecodeError::FlagMismatch;
         let _ = DecodeError::MalformedCompactForm;
         let _ = StreamError::UnfinishedQuote;
+    }
+
+    #[test]
+    fn TEST_CRATE_ROOT_EXPORTS_Flags() {
+        assert!(Flags::EMPTY.is_empty());
+        assert_eq!(Ok(()), Flags::TRIM_FRAC.validate_for_encode());
     }
 }
 
